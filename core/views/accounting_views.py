@@ -39,7 +39,8 @@ from core.utils.pdf_export import (
 from core.utils.excel_export import (
     export_trial_balance_excel, export_profit_loss_excel,
     export_balance_sheet_excel, export_general_ledger_excel,
-    export_cash_flow_excel, export_transaction_audit_excel
+    export_cash_flow_excel, export_transaction_audit_excel,
+    export_chart_of_accounts_excel
 )
 
 import logging
@@ -219,6 +220,19 @@ def chart_of_accounts_list(request):
             'credit_total': credit_total,
             'balance': balance
         })
+
+    if request.GET.get('export') == 'excel':
+        filter_bits = []
+        if q:
+            filter_bits.append(f'Search="{q}"')
+        if account_type_filter:
+            filter_bits.append(f'Account Type={dict(AccountType.TYPE_CHOICES).get(account_type_filter, account_type_filter)}')
+        if branch_filter:
+            filter_bits.append(f'Branch={branch_filter.name}')
+        if is_active in ('true', 'false'):
+            filter_bits.append(f'Status={"Active" if is_active == "true" else "Inactive"}')
+        filter_description = ', '.join(filter_bits) if filter_bits else 'None'
+        return export_chart_of_accounts_excel(accounts_with_balances, filter_description, as_of_date)
 
     context = {
         'page_title': 'Chart of Accounts',

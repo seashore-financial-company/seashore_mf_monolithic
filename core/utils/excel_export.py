@@ -1455,6 +1455,70 @@ def export_loan_list_excel(loans_qs):
 
 
 # ---------------------------------------------------------------------------
+# Chart of Accounts
+# ---------------------------------------------------------------------------
+
+def export_chart_of_accounts_excel(accounts_with_balances, filter_description, as_of_date=None):
+    """Export the Chart of Accounts list to Excel.
+
+    `accounts_with_balances` is exactly the list of dicts the list view
+    already built (account/debit_total/credit_total/balance) — reusing it
+    guarantees the export always matches whatever filters/"as of" date
+    produced the on-screen table, not a second, possibly-divergent query.
+    """
+    output = BytesIO()
+    writer = pd.ExcelWriter(output, engine='openpyxl')
+
+    rows = []
+    for item in accounts_with_balances:
+        account = item['account']
+        rows.append({
+            'GL Code': account.gl_code,
+            'Account Name': account.account_name,
+            'Account Type': account.account_type.get_name_display(),
+            'Category': account.account_category.name if account.account_category else '',
+            'Branch': account.branch.name if account.branch else 'All Branches',
+            'Status': 'Active' if account.is_active else 'Inactive',
+            'Debit Total (₦)': float(item['debit_total']),
+            'Credit Total (₦)': float(item['credit_total']),
+            'Balance (₦)': float(item['balance']),
+        })
+
+    columns = [
+        'GL Code', 'Account Name', 'Account Type', 'Category', 'Branch', 'Status',
+        'Debit Total (₦)', 'Credit Total (₦)', 'Balance (₦)',
+    ]
+    df = pd.DataFrame(rows, columns=columns) if rows else pd.DataFrame(columns=columns)
+    df.to_excel(writer, sheet_name='Chart of Accounts', index=False)
+
+    currency_col_names = ['Debit Total (₦)', 'Credit Total (₦)', 'Balance (₦)']
+    currency_cols = [columns.index(c) + 1 for c in currency_col_names]
+    from openpyxl.utils import get_column_letter
+    col_widths = {
+        get_column_letter(i + 1): min(max(len(name) + 2, 12), 40)
+        for i, name in enumerate(columns)
+    }
+
+    balance_note = f'as at {as_of_date.strftime("%B %d, %Y")}' if as_of_date else 'live, current'
+    subtitle = (
+        f'Exported on {datetime.now().strftime("%B %d, %Y at %H:%M")} — '
+        f'{len(rows)} account{"" if len(rows) == 1 else "s"} — balances {balance_note}'
+        + (f' — Filters: {filter_description}' if filter_description else '')
+    )
+
+    _style_sheet(writer.sheets['Chart of Accounts'], len(columns),
+                 title='CHART OF ACCOUNTS',
+                 subtitle=subtitle,
+                 currency_cols=currency_cols, col_widths=col_widths)
+
+    writer.close()
+    output.seek(0)
+    response = create_excel_response(f'chart_of_accounts_{datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx')
+    response.write(output.read())
+    return response
+
+
+# ---------------------------------------------------------------------------
 # Assignment Request — Affected Clients
 # ---------------------------------------------------------------------------
 
