@@ -288,7 +288,14 @@ class ChartOfAccountsFilterForm(forms.Form):
         widget=forms.DateInput(
             attrs={
                 'type': 'date',
-                'class': 'mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 sm:text-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white',
+                # The <select> filters next to this one look fine with just
+                # border/shadow classes because browsers give <select> its own
+                # sensible default padding — a plain <input type="date"> does
+                # not get that, so without explicit px/py/bg/text classes it
+                # renders visibly shorter and lower-contrast than its siblings.
+                # The color-scheme pair also fixes the native calendar-icon
+                # glyph being near-invisible on the dark background.
+                'class': 'mt-1 block w-full px-3 py-2 rounded-md border border-gray-300 dark:border-gray-600 shadow-sm text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 [color-scheme:light] dark:[color-scheme:dark]',
                 'max': date.today().isoformat(),
             }
         )
