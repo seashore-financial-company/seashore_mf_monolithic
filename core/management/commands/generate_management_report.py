@@ -152,6 +152,35 @@ class Command(BaseCommand):
                 return debit - credit
             return credit - debit
 
+        # ── Loan-portfolio GL balance, scoped to the LOAN's own branch
+        #    (journal_entry__loan__branch), not the branch of whichever staff
+        #    member happened to post the transaction (journal_entry__branch).
+        #    A branch manager sometimes processes another branch's client's
+        #    loan (e.g. covering for that branch); when that happens the
+        #    journal entry is correctly tagged with the processing staff's own
+        #    branch for operational/audit purposes, but that would otherwise
+        #    make the client's loan "disappear" from their own branch's
+        #    portfolio total here and show up under the processing branch
+        #    instead — inconsistent with every other branch breakdown in this
+        #    report, which all key off the loan's/client's branch. Every
+        #    loan-receivable GL line has journal_entry.loan set (verified),
+        #    so this re-attribution does not drop any money.
+        def gl_account_balance_by_loan_branch(gl_code, as_of, branch):
+            account = accounts_by_code.get(gl_code)
+            if account is None:
+                return Decimal('0.00')
+            lines = account.journal_lines.filter(
+                journal_entry__status='posted',
+                journal_entry__transaction_date__lte=as_of,
+                journal_entry__loan__branch=branch,
+            )
+            agg = lines.aggregate(dr=Sum('debit_amount'), cr=Sum('credit_amount'))
+            debit = d(agg['dr'])
+            credit = d(agg['cr'])
+            if account.account_type.normal_balance == 'debit':
+                return debit - credit
+            return credit - debit
+
         report = {
             'cutoff': cutoff, 'month_start': month_start, 'month_end': month_end,
             'ytd_start': ytd_start, 'today': today, 'branches': branches,
@@ -163,7 +192,7 @@ class Command(BaseCommand):
         self.stdout.write("  [1/7] Loan portfolio by branch...")
         portfolio_by_branch = []
         for b in branches:
-            bal = sum(gl_account_balance(c, cutoff, branch=b) for c in GL_LOAN_PRINCIPAL_CODES)
+            bal = sum(gl_account_balance_by_loan_branch(c, cutoff, b) for c in GL_LOAN_PRINCIPAL_CODES)
             portfolio_by_branch.append({'branch': b.name, 'balance': bal})
         report['portfolio_by_branch'] = portfolio_by_branch
         report['portfolio_total'] = sum(r['balance'] for r in portfolio_by_branch)
@@ -312,12 +341,16 @@ class Command(BaseCommand):
         self.stdout.write("  [4/7] Loan operations by branch...")
         operations_by_branch = []
         for b in branches:
+            # Keyed by the LOAN's own branch (not Transaction.branch — the
+            # branch of whichever staff member posted it) for the same reason
+            # as the portfolio-by-branch section above: keeps this sheet
+            # consistent with every other branch breakdown in the report.
             disb = Transaction.objects.filter(
-                transaction_type='loan_disbursement', status='completed', branch=b,
+                transaction_type='loan_disbursement', status='completed', loan__branch=b,
                 transaction_date__date__range=[month_start, month_end],
             ).aggregate(n=Count('id'), amt=Sum('amount'))
             repay = Transaction.objects.filter(
-                transaction_type='loan_repayment', status='completed', branch=b,
+                transaction_type='loan_repayment', status='completed', loan__branch=b,
                 transaction_date__date__range=[month_start, month_end],
             ).aggregate(n=Count('id'), principal=Sum('principal_amount'))
             operations_by_branch.append({

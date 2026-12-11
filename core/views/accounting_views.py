@@ -28,7 +28,7 @@ from core.forms.accounting_forms import (
     DateRangeForm, TrialBalanceForm, ProfitLossForm, BalanceSheetForm,
     GeneralLedgerForm, JournalEntrySearchForm,
     JournalEntryForm, JournalEntryLineFormSet, JournalReversalForm,
-    OpeningBalanceForm
+    OpeningBalanceForm, ChartOfAccountsFilterForm
 )
 from core.permissions import PermissionChecker
 from core.utils.pdf_export import (
@@ -145,23 +145,30 @@ def chart_of_accounts_list(request):
         messages.error(request, 'You do not have permission to view Chart of Accounts.')
         raise PermissionDenied
 
+    # Always bound (not `request.GET or None`) so the list renders immediately
+    # on first load too, not only after an explicit filter submission — every
+    # field is optional, so an empty querystring validates fine and simply
+    # produces empty cleaned_data for each filter.
+    filter_form = ChartOfAccountsFilterForm(request.GET, user=request.user)
+    filter_form.is_valid()
+
     # Base queryset
     accounts = ChartOfAccounts.objects.select_related(
         'account_type', 'account_category', 'parent_account', 'branch'
     ).prefetch_related('journal_lines')
 
     # Filters
-    q = request.GET.get('q', '').strip()
+    q = filter_form.cleaned_data.get('q', '').strip()
     if q:
         accounts = accounts.filter(
             Q(gl_code__icontains=q) | Q(account_name__icontains=q)
         )
 
-    account_type_filter = request.GET.get('account_type')
+    account_type_filter = filter_form.cleaned_data.get('account_type')
     if account_type_filter:
         accounts = accounts.filter(account_type__name=account_type_filter)
 
-    is_active = request.GET.get('is_active')
+    is_active = filter_form.cleaned_data.get('is_active')
     if is_active == 'true':
         accounts = accounts.filter(is_active=True)
     elif is_active == 'false':
@@ -173,11 +180,15 @@ def chart_of_accounts_list(request):
     # and the balance shown for every account (below) summed journal
     # lines across ALL branches, not just theirs (2026-11-19).
     if checker.is_manager():
-        branch_filter = str(request.user.branch_id) if request.user.branch_id else None
+        branch_filter = request.user.branch
     else:
-        branch_filter = request.GET.get('branch')
+        branch_filter = filter_form.cleaned_data.get('branch')
     if branch_filter:
-        accounts = accounts.filter(Q(branch_id=branch_filter) | Q(branch__isnull=True))
+        accounts = accounts.filter(Q(branch=branch_filter) | Q(branch__isnull=True))
+
+    # "As of" date filter — balances default to live/current (no date limit)
+    # when not supplied. Previously there was no date filter at all here.
+    as_of_date = filter_form.cleaned_data.get('as_of')
 
     # Calculate balances for each account (posted entries only)
     accounts_with_balances = []
@@ -185,6 +196,15 @@ def chart_of_accounts_list(request):
         posted_lines = account.journal_lines.filter(journal_entry__status='posted')
         if checker.is_manager():
             posted_lines = posted_lines.filter(journal_entry__branch=request.user.branch)
+        elif branch_filter:
+            # Previously the branch dropdown only narrowed which account ROWS
+            # were listed (and even then, only for globally-scoped accounts,
+            # since almost every account has branch=None) — the balance
+            # figures themselves stayed company-wide regardless of which
+            # branch was selected, so picking a branch appeared to do nothing.
+            posted_lines = posted_lines.filter(journal_entry__branch=branch_filter)
+        if as_of_date:
+            posted_lines = posted_lines.filter(journal_entry__transaction_date__lte=as_of_date)
         debit_total = posted_lines.aggregate(total=Sum('debit_amount'))['total'] or Decimal('0')
         credit_total = posted_lines.aggregate(total=Sum('credit_amount'))['total'] or Decimal('0')
 
@@ -203,10 +223,10 @@ def chart_of_accounts_list(request):
     context = {
         'page_title': 'Chart of Accounts',
         'accounts': accounts_with_balances,
-        'account_types': AccountType.TYPE_CHOICES,
-        'branches': Branch.objects.filter(is_active=True) if checker.can_view_all_branches() else Branch.objects.none(),
+        'form': filter_form,
         'total_accounts': len(accounts_with_balances),
         'q': q,
+        'as_of': as_of_date.isoformat() if as_of_date else '',
     }
 
     return render(request, 'accounting/coa_list.html', context)

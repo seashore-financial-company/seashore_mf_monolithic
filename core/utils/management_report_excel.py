@@ -219,7 +219,9 @@ def _write_portfolio_sheet(wb, report):
 
     _note(ws, r + 2, "Source: Chart-of-accounts loan-receivable control accounts (1810 Loan Receivable - Principal, "
                       "1840 Loan Receivable - MED Clients, 1850 Loan Receivable - Betnaija Clients), summed from "
-                      "posted journal entries up to the cutoff date, by branch.", span=2)
+                      "posted journal entries up to the cutoff date, attributed to each loan's own branch (not the "
+                      "branch of whichever staff member posted the entry — relevant when a branch manager "
+                      "processes another branch's client, e.g. while covering for that branch).", span=2)
 
 
 # =============================================================================
@@ -379,7 +381,8 @@ def _write_operations_sheet(wb, report):
         ws.cell(row=r, column=c).border = BOX
 
     _note(ws, r + 2, "Source: posted Transaction records (loan_disbursement / loan_repayment) dated within the "
-                     "month, grouped by branch. Principal Collected excludes the interest portion of repayments "
+                     "month, grouped by each loan's own branch (not the branch of whichever staff member posted "
+                     "the transaction). Principal Collected excludes the interest portion of repayments "
                      "(interest is shown separately in the Income Statement sheet).", span=5)
 
 

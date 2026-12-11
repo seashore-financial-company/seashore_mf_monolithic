@@ -227,6 +227,86 @@ class BalanceSheetForm(forms.Form):
 
 
 # =============================================================================
+# CHART OF ACCOUNTS LIST FILTER FORM
+# =============================================================================
+
+class ChartOfAccountsFilterForm(forms.Form):
+    """Filter form for the Chart of Accounts list page."""
+
+    q = forms.CharField(
+        required=False,
+        label='Search',
+        widget=forms.TextInput(
+            attrs={
+                'class': 'block w-full pl-10 pr-10 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500',
+                'placeholder': 'Search by GL code or account name…',
+                'autocomplete': 'off',
+            }
+        )
+    )
+
+    account_type = forms.ChoiceField(
+        choices=[],
+        required=False,
+        label='Account Type',
+        widget=forms.Select(
+            attrs={
+                'class': 'mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 sm:text-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white'
+            }
+        )
+    )
+
+    branch = forms.ModelChoiceField(
+        queryset=Branch.objects.filter(is_active=True),
+        required=False,
+        empty_label='All Branches',
+        widget=forms.Select(
+            attrs={
+                'class': 'mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 sm:text-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white'
+            }
+        )
+    )
+
+    is_active = forms.ChoiceField(
+        choices=[('', 'All'), ('true', 'Active'), ('false', 'Inactive')],
+        required=False,
+        label='Status',
+        widget=forms.Select(
+            attrs={
+                'class': 'mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 sm:text-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white'
+            }
+        )
+    )
+
+    # Optional point-in-time cutoff. Left unset, balances stay live/current
+    # (no forced default to "today" — unlike BalanceSheetForm — since "live"
+    # and "as of today" are two meaningfully different, equally valid states
+    # here, and we don't want every page load silently gaining a date filter).
+    as_of = forms.DateField(
+        required=False,
+        label='As of Date',
+        widget=forms.DateInput(
+            attrs={
+                'type': 'date',
+                'class': 'mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-amber-500 focus:ring-amber-500 sm:text-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white',
+                'max': date.today().isoformat(),
+            }
+        )
+    )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        _restrict_branch_field_to_own_branch(self, user)
+        self.fields['account_type'].choices = [('', 'All Types')] + list(AccountType.TYPE_CHOICES)
+
+    def clean_as_of(self):
+        as_of = self.cleaned_data.get('as_of')
+        if as_of and as_of > date.today():
+            raise ValidationError('"As of" date cannot be in the future.')
+        return as_of
+
+
+# =============================================================================
 # GENERAL LEDGER FORM
 # =============================================================================
 

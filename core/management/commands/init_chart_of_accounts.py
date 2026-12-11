@@ -541,6 +541,15 @@ class Command(BaseCommand):
                 'is_control_account': False,
                 'allows_manual_entries': False,
             },
+            {
+                'gl_code': '5020',
+                'account_name': 'Interest Expense - External Borrowings',
+                'account_type': expense_type,
+                'account_category': interest_expense_cat,
+                'description': 'Interest portion of monthly repayments on loans borrowed from external lenders/bodies (principal portion goes to 2970, not here)',
+                'is_control_account': False,
+                'allows_manual_entries': True,
+            },
 
             # Operating Expenses (5100-5199)
             {
@@ -920,6 +929,15 @@ class Command(BaseCommand):
                 'account_type': liability_type,
                 'account_category': liability_other_cat,
                 'description': 'Clearing account for fund transfers in transit pending final confirmation; should net to zero once settled',
+                'is_control_account': False,
+                'allows_manual_entries': True,
+            },
+            {
+                'gl_code': '2970',
+                'account_name': 'Loans Payable - External Bodies',
+                'account_type': liability_type,
+                'account_category': liability_other_cat,
+                'description': 'Outstanding principal owed on loans borrowed from external lenders/bodies; reduced as monthly principal repayments are made (see 5020 for the interest portion)',
                 'is_control_account': False,
                 'allows_manual_entries': True,
             },
@@ -1382,6 +1400,15 @@ class Command(BaseCommand):
                 'account_type': expense_type,
                 'account_category': administrative_cat,
                 'description': 'Funds allocated and disbursed for council meeting logistics, refreshments, and related costs',
+                'is_control_account': False,
+                'allows_manual_entries': True,
+            },
+            {
+                'gl_code': '5442',
+                'account_name': 'Management Expenses',
+                'account_type': expense_type,
+                'account_category': administrative_cat,
+                'description': 'Discretionary costs incurred specifically by management/directors (travel, allowances, entertainment, etc.) that do not fit an existing dedicated line',
                 'is_control_account': False,
                 'allows_manual_entries': True,
             },
