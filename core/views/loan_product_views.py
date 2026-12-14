@@ -105,18 +105,30 @@ def loan_product_detail(request, product_id):
 
     product = get_object_or_404(LoanProduct, id=product_id)
 
+    # Outstanding/loan_count/Collected scoped to existing (active/disbursed)
+    # loans only, per client request (2026-12-14) — a completed or
+    # written-off loan drops out of those, matching the dashboard's "Loan
+    # Portfolio by Product" card, which this page is linked from.
+    #
+    # Total Interest is NOT scoped that way: it must match the dashboard
+    # card's "Interest" figure for this same product, which sums across all
+    # disbursed loans regardless of status so that every card foots to the
+    # dashboard header's Total Contracted Interest (All Disbursements)
+    # (client-reported mismatch, 2026-12-14).
     scoped_loans = checker.filter_loans(Loan.objects.filter(loan_product=product))
     portfolio_loans = scoped_loans.filter(status__in=['active', 'disbursed'])
     agg = portfolio_loans.aggregate(
         outstanding=Sum('outstanding_balance'),
         loan_count=Count('id'),
-        total_interest=Sum('total_interest'),
         total_collected=Sum('amount_paid'),
+    )
+    lifetime_interest = scoped_loans.filter(disbursement_date__isnull=False).aggregate(
+        total_interest=Sum('total_interest'),
     )
     product_stats = {
         'outstanding': agg['outstanding'] or Decimal('0.00'),
         'loan_count': agg['loan_count'] or 0,
-        'total_interest': agg['total_interest'] or Decimal('0.00'),
+        'total_interest': lifetime_interest['total_interest'] or Decimal('0.00'),
         'total_collected': agg['total_collected'] or Decimal('0.00'),
     }
 
