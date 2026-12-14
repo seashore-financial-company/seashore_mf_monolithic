@@ -121,14 +121,20 @@ def dashboard_view(request):
     # One card per actual LoanProduct (not per loan_type — a loan_type can
     # have more than one product, e.g. 'regular' covers both "Regular Loan"
     # and "Bet Regular Loan", and each card must link to one specific
-    # product's detail page). Portfolio/interest/collected/loan_count are
-    # all scoped to that product's active/disbursed loans only — the live
-    # portfolio, matching loan_stats above, not an all-time/lifetime figure.
+    # product's detail page).
     #
-    # The separate total_interest_all_disbursed figure below is deliberately
-    # broader (every loan ever disbursed, any status) — a distinct, already-
-    # established "lifetime" metric shown once in the section header.
-
+    # Portfolio (outstanding)/loan_count/Collected are scoped to that
+    # product's existing (active/disbursed) loans only, per client request
+    # (2026-12-14) — a loan that has since completed or been written off
+    # drops out of those three figures, by design.
+    #
+    # Interest must NOT use that same existing-loans-only scope: it has to
+    # sum, across all product cards, to exactly the header's
+    # total_interest_all_disbursed figure below (every loan ever disbursed,
+    # any status) — otherwise the per-card numbers don't foot to the total
+    # a user would naturally check them against (client-reported mismatch,
+    # 2026-12-14). So Interest alone is computed from the same
+    # disbursement_date__isnull=False scope as that header figure.
     portfolio_qs = loans.filter(status__in=['active', 'disbursed'])
     portfolio_by_product = list(
         portfolio_qs.values(
@@ -136,19 +142,27 @@ def dashboard_view(request):
         ).annotate(
             outstanding=Sum('outstanding_balance'),
             loan_count=Count('id'),
-            total_interest=Sum('total_interest'),
             total_collected=Sum('amount_paid'),
         ).order_by('-outstanding')
     )
+
+    lifetime_interest_by_product = {
+        row['loan_product_id']: row['total_interest'] or Decimal('0.00')
+        for row in loans.filter(disbursement_date__isnull=False).values('loan_product_id').annotate(
+            total_interest=Sum('total_interest'),
+        )
+    }
+
     loan_type_labels = dict(LOAN_TYPE_CHOICES)
     for row in portfolio_by_product:
-        row['product_id'] = row.pop('loan_product_id')
+        pid = row.pop('loan_product_id')
+        row['product_id'] = pid
         row['name'] = row.pop('loan_product__name')
         row['code'] = row.pop('loan_product__code')
         row['loan_type_label'] = loan_type_labels.get(row.pop('loan_product__loan_type'), '')
         row['outstanding'] = row['outstanding'] or Decimal('0.00')
-        row['total_interest'] = row['total_interest'] or Decimal('0.00')
         row['total_collected'] = row['total_collected'] or Decimal('0.00')
+        row['total_interest'] = lifetime_interest_by_product.get(pid, Decimal('0.00'))
 
     total_interest_all_disbursed = loans.filter(
         disbursement_date__isnull=False
