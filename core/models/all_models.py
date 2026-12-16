@@ -1305,7 +1305,12 @@ class Client(BaseModel, StatusTrackingMixin, ApprovalWorkflowMixin):
     # ============================================
     id_type = models.CharField(max_length=50, choices=ID_TYPE_CHOICES)
     id_number = models.CharField(max_length=50)
-    bvn = models.CharField(max_length=11, blank=True)
+    # Required for new registrations (2026-12-14) — existing clients
+    # registered before this change may still have it blank; that's left
+    # alone deliberately (no retroactive backfill), enforced only going
+    # forward via the form layer (see ClientUpdateForm, which relaxes this
+    # back to optional for edits so staff can still update legacy records).
+    bvn = models.CharField(max_length=11)
     
     # ============================================
     # DOCUMENTS/IMAGES
@@ -1578,6 +1583,14 @@ class Client(BaseModel, StatusTrackingMixin, ApprovalWorkflowMixin):
                 fields=['external_id'],
                 condition=models.Q(deleted_at__isnull=True, external_id__gt=''),
                 name='unique_active_client_external_id'
+            ),
+            # bvn unique among non-deleted, only when populated — legacy
+            # clients with a blank bvn (registered before 2026-12-14) are
+            # excluded by the condition so this applies going forward only
+            models.UniqueConstraint(
+                fields=['bvn'],
+                condition=models.Q(deleted_at__isnull=True, bvn__gt=''),
+                name='unique_active_client_bvn'
             ),
         ]
 
@@ -1950,15 +1963,19 @@ class LoanProduct(BaseModel, StatusTrackingMixin):
         max_digits=5,
         decimal_places=4,
         default=MONTHLY_INTEREST_RATE,
-        validators=[MinValueValidator(Decimal('0.0001'))],
+        # 0.00 is a legitimate rate (e.g. an interest-free staff loan product,
+        # 2026-12-16) — the minimum only needs to block negative rates.
+        validators=[MinValueValidator(Decimal('0.0000'))],
         help_text="Monthly interest rate (e.g., 0.0350 = 3.5%)"
     )
-    
+
     annual_interest_rate = models.DecimalField(
         max_digits=5,
         decimal_places=2,
         default=Decimal('42.00'),
-        validators=[MinValueValidator(Decimal('0.01'))],
+        # 0.00 is a legitimate rate (e.g. an interest-free staff loan product,
+        # 2026-12-16) — the minimum only needs to block negative rates.
+        validators=[MinValueValidator(Decimal('0.00'))],
         help_text="Annual interest rate"
     )
     

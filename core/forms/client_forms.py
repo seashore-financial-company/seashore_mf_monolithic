@@ -75,6 +75,7 @@ class ClientCreateForm(forms.ModelForm):
             'state': {'required': 'State is required. Enter the name of the client\'s state.'},
             'id_type': {'required': 'Please select a valid government-issued ID type.'},
             'id_number': {'required': 'ID number is required. Enter the number shown on the selected ID document.'},
+            'bvn': {'required': 'BVN is required. Enter the client\'s 11-digit Bank Verification Number.'},
             'branch': {'required': 'Please select the branch this client belongs to.'},
         }
 
@@ -182,6 +183,7 @@ class ClientCreateForm(forms.ModelForm):
                 'class': TEXT_INPUT_CLASS,
                 'placeholder': 'Enter BVN (11 digits)',
                 'maxlength': 11,
+                'required': True,
             }),
             'profile_picture': forms.FileInput(attrs={
                 'class': FILE_INPUT_CLASS,
@@ -396,7 +398,8 @@ class ClientCreateForm(forms.ModelForm):
         return dob
 
     def clean_bvn(self):
-        """Validate BVN format — must be exactly 11 numeric digits"""
+        """Validate BVN format — must be exactly 11 numeric digits — and that
+        it isn't already registered to another active client."""
         bvn = self.cleaned_data.get('bvn')
 
         if bvn:
@@ -405,6 +408,16 @@ class ClientCreateForm(forms.ModelForm):
             if len(bvn) != 11:
                 raise ValidationError(
                     f"BVN must be exactly 11 digits. You entered {len(bvn)} digit(s)."
+                )
+
+            existing = Client.objects.filter(deleted_at__isnull=True, bvn=bvn)
+            if self.instance and self.instance.pk:
+                existing = existing.exclude(pk=self.instance.pk)
+            match = existing.first()
+            if match:
+                raise ValidationError(
+                    f"This BVN is already registered to another client ({match.first_name} "
+                    f"{match.last_name}, {match.client_id}). Each client must have a unique BVN."
                 )
 
         return bvn
@@ -456,6 +469,12 @@ class ClientUpdateForm(ClientCreateForm):
     def __init__(self, *args, **kwargs):
         """Initialize update form"""
         super().__init__(*args, **kwargs)
+
+        # BVN is compulsory for new registrations (ClientCreateForm) but not
+        # retroactively enforced on the ~98% of legacy clients that predate
+        # this requirement (2026-12-14) — don't block an otherwise-unrelated
+        # edit just because that old record still has no BVN on file.
+        self.fields['bvn'].required = False
 
         # Make some fields read-only for existing clients
         if self.instance and self.instance.pk:
