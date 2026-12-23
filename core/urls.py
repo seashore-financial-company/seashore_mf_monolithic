@@ -326,6 +326,8 @@ from core.views.public_holiday_views import (
     public_holiday_delete,
 )
 
+from core.views.application_lock_views import application_lock_settings
+
 
 app_name = "core"
 
@@ -720,5 +722,10 @@ urlpatterns = [
     path('settings/public-holidays/add/', public_holiday_create, name='public_holiday_create'),
     path('settings/public-holidays/<int:holiday_id>/edit/', public_holiday_edit, name='public_holiday_edit'),
     path('settings/public-holidays/<int:holiday_id>/delete/', public_holiday_delete, name='public_holiday_delete'),
+
+    # =========================================================================
+    # APPLICATION LOCK
+    # =========================================================================
+    path('settings/application-lock/', application_lock_settings, name='application_lock_settings'),
 
 ]

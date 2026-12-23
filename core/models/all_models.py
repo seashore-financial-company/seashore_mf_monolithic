@@ -9514,6 +9514,49 @@ class PublicHoliday(models.Model):
         return f"{self.name} ({self.date})"
 
 
+class ApplicationLock(models.Model):
+    """
+    System-wide login lock, singleton (always pk=1). When enabled, only a
+    user with user_role='admin' or is_superuser=True can log in or continue
+    using the application — every other role is blocked at login and, if
+    already signed in, logged out on their next request (see
+    core.middleware.ApplicationLockMiddleware). Intended for company-wide
+    closures (e.g. the holiday period) so staff cannot process transactions
+    while the office is shut. Default is disabled so login is unaffected
+    until an admin explicitly turns it on.
+    """
+    is_locked = models.BooleanField(default=False)
+    message = models.CharField(
+        max_length=255,
+        blank=True,
+        default='The application is temporarily locked for a company-wide closure. Please check back later.',
+        help_text="Message shown to blocked users",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        'User',
+        null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name='application_locks_toggled',
+    )
+
+    class Meta:
+        verbose_name = 'Application Lock'
+        verbose_name_plural = 'Application Lock'
+
+    def __str__(self):
+        return 'Locked' if self.is_locked else 'Unlocked'
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+
 class VoiceCallLog(BaseModel):
     """
     Record of an outbound AI-voice phone call placed to a client to remind

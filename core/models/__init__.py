@@ -89,6 +89,7 @@ from .all_models import (
 
     # Configuration
     PublicHoliday,
+    ApplicationLock,
 
     # Communications
     VoiceCallLog,
@@ -181,6 +182,7 @@ __all__ = [
 
     # Configuration
     'PublicHoliday',
+    'ApplicationLock',
 
     # Communications
     'VoiceCallLog',

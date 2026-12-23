@@ -5,6 +5,7 @@ Core Middleware
 Custom Django middleware for Seashore Microfinance:
   - IPSessionLockMiddleware: Terminates sessions when the client IP changes
   - ReadOnlyAuditorMiddleware: Hard-blocks all mutation for the 'auditor' role
+  - ApplicationLockMiddleware: Logs out non-admin users while the app is locked
 """
 
 import logging
@@ -141,4 +142,57 @@ class ReadOnlyAuditorMiddleware:
                 "This is a read-only auditor account. Viewing is allowed; "
                 "creating, editing, approving, or deleting anything is not."
             )
+        return self.get_response(request)
+
+
+class ApplicationLockMiddleware:
+    """
+    While ApplicationLock.get_solo().is_locked is True, logs out and blocks
+    any already-authenticated user who is not an admin (user_role='admin')
+    or a Django superuser — a non-admin cannot keep using an existing
+    session once the lock is switched on. New logins are blocked separately
+    in core.views.auth_views.login_view, before a session is even created;
+    this middleware covers the "already signed in" half of the same rule.
+
+    Exemptions mirror IPSessionLockMiddleware: the login/logout/2FA paths
+    are always reachable (otherwise a blocked user could never even see the
+    login page again), and the lock is checked once per request rather than
+    cached, so toggling it takes effect immediately for every active session.
+    """
+
+    EXEMPT_URL_NAMES = {
+        '/login/',
+        '/logout/',
+        '/register/',
+        '/reset-password/',
+        '/verify-2fa/',
+        '/setup-2fa/',
+        '/disable-2fa/',
+    }
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.user.is_authenticated and not request.user.is_superuser and request.user.user_role != 'admin':
+            path = request.path_info
+            is_exempt = any(path.startswith(exempt) for exempt in self.EXEMPT_URL_NAMES)
+
+            if not is_exempt:
+                from core.models import ApplicationLock
+                if ApplicationLock.get_solo().is_locked:
+                    logger.warning(
+                        "ApplicationLockMiddleware: blocked and logged out non-admin user %s while the application is locked.",
+                        request.user.email,
+                    )
+                    logout(request)
+                    try:
+                        messages.warning(
+                            request,
+                            'The application is temporarily locked. Please contact an administrator.',
+                        )
+                    except Exception:
+                        pass  # MessageMiddleware not available (e.g. API request)
+                    return redirect('core:login')
+
         return self.get_response(request)

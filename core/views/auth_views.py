@@ -16,7 +16,7 @@ from datetime import timedelta
 from django import forms
 from django.core.exceptions import ValidationError
 
-from core.models import User, Branch
+from core.models import User, Branch, ApplicationLock
 from core.email_service import send_password_reset_email, send_welcome_email
 
 
@@ -216,6 +216,12 @@ def login_view(request):
                 # user_can_authenticate; we also require is_approved)
                 if not user.is_approved:
                     form.add_error(None, 'Your account is pending approval. Please wait for admin approval.')
+                    return render(request, 'auth/login.html', {'form': form})
+
+                # Application-wide lock: only admins/superusers may log in while it's on
+                app_lock = ApplicationLock.get_solo()
+                if app_lock.is_locked and user.user_role != 'admin' and not user.is_superuser:
+                    form.add_error(None, app_lock.message)
                     return render(request, 'auth/login.html', {'form': form})
 
                 # Session expiry
